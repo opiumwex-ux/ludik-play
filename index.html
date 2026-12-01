@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+	<meta name="theme-color" content="#0c0c10">
+	<title>Ludik</title>
+	<style>
+		@font-face {
+			font-family: Russo One;
+			src: url("./RussoOne.ttf") format("truetype");
+			font-display: swap;
+		}
+
+		html, body, #canvas { margin: 0; padding: 0; border: 0; background: #0c0c10; }
+		body { overflow: hidden; touch-action: none; }
+		#canvas { display: block; }
+		#canvas:focus { outline: none; }
+		[hidden] { display: none !important; }
+
+		#status {
+			position: fixed;
+			inset: 0;
+			z-index: 1;
+			isolation: isolate;
+			overflow: hidden;
+			display: flex;
+			justify-content: center;
+			box-sizing: border-box;
+			padding: max(16px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right))
+				max(14px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+			background: #0c0c10;
+			color: #fff3da;
+			font: 15px/1.45 system-ui, sans-serif;
+			text-align: center;
+			transition: opacity 400ms ease;
+		}
+
+		#status.is-leaving { opacity: 0; pointer-events: none; }
+
+		.room, #status::before {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			pointer-events: none;
+		}
+
+		.room {
+			z-index: -2;
+			object-fit: cover;
+			object-position: center;
+			animation: breathe 16s ease-in-out infinite alternate;
+		}
+
+		#status::before {
+			content: "";
+			z-index: -1;
+			background:
+				radial-gradient(ellipse at 50% 45%, transparent 16%, rgba(12, 12, 16, .78) 100%),
+				linear-gradient(180deg, #0c0c10 0%, rgba(12, 12, 16, .22) 36%,
+					rgba(12, 12, 16, .12) 48%, rgba(12, 12, 16, .93) 79%, #0c0c10 100%);
+		}
+
+		.loader {
+			width: min(100%, 480px);
+			display: flex;
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		.brand { margin-top: clamp(10px, 8vh, 84px); }
+
+		.brand h1 {
+			margin: 0;
+			font: 400 clamp(58px, 15vw, 104px)/1 "Russo One", system-ui, sans-serif;
+			color: #ffd36b;
+		}
+
+		@supports (background-clip: text) {
+			.brand h1 {
+				background: linear-gradient(180deg, #ffd36b 24%, #f0a03a 84%);
+				background-clip: text;
+				color: transparent;
+				filter: drop-shadow(0 3px 20px rgba(240, 160, 58, .36));
+			}
+		}
+
+		.brand p {
+			margin: 9px 0 0;
+			color: #f9ddb1;
+			font-size: 11px;
+			font-weight: 650;
+			letter-spacing: .22em;
+			text-transform: uppercase;
+		}
+
+		.loader-content { margin: auto auto 0; width: min(100%, 360px); }
+		.phase { margin: 0; color: #efc88b; }
+
+		.percent {
+			display: block;
+			margin: 2px 0 12px;
+			color: #ffd36b;
+			font-size: 40px;
+			font-weight: 750;
+			font-variant-numeric: tabular-nums;
+			line-height: 1.15;
+			text-shadow: 0 0 18px rgba(240, 160, 58, .3);
+		}
+
+		.track {
+			height: 5px;
+			overflow: hidden;
+			border-radius: 999px;
+			background: rgba(247, 203, 131, .2);
+			box-shadow: 0 0 0 1px rgba(247, 203, 131, .17), 0 0 12px rgba(240, 160, 58, .24);
+		}
+
+		.fill {
+			position: relative;
+			width: var(--progress, 0%);
+			height: 100%;
+			overflow: hidden;
+			border-radius: inherit;
+			background: linear-gradient(90deg, #c87124, #ffd36b);
+			box-shadow: 0 0 12px #f0a03a;
+			transition: width 240ms ease-out;
+		}
+
+		.fill::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(90deg, transparent 30%, #fff3cc 50%, transparent 70%);
+			animation: sheen 2.4s ease-in-out infinite;
+		}
+
+		.is-indeterminate .fill {
+			width: 34%;
+			transition: none;
+			animation: scan 1.65s ease-in-out infinite;
+		}
+
+		.tip {
+			display: grid;
+			place-items: center;
+			min-height: 4.5em;
+			margin: 10px 0 0;
+			color: #e8d8c2;
+			font-size: 14px;
+			transition: opacity 180ms ease;
+		}
+
+		.tip.is-changing { opacity: 0; }
+
+		.footer {
+			margin: clamp(12px, 3vh, 30px) 0 0;
+			color: #cbbba5;
+			font-size: 12px;
+		}
+
+		.notice {
+			padding: 18px;
+			border: 1px solid rgba(255, 211, 107, .3);
+			border-radius: 16px;
+			background: #171316;
+		}
+
+		.notice h2 { margin: 0; color: #ffd36b; font-size: 20px; }
+		.notice p { margin: 8px 0 14px; }
+
+		.notice button {
+			min-height: 44px;
+			padding: 8px 20px;
+			border: 0;
+			border-radius: 8px;
+			background: linear-gradient(180deg, #ffd36b, #f0a03a);
+			color: #211307;
+			font: inherit;
+			font-weight: 700;
+			cursor: pointer;
+		}
+
+		.notice button:focus-visible { outline: 2px solid #fff3da; outline-offset: 4px; }
+
+		noscript { display: block; margin-top: 12px; }
+		@keyframes breathe { from { transform: scale(1); } to { transform: scale(1.055); } }
+		@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+		@keyframes scan {
+			from { transform: translateX(-105%); }
+			to { transform: translateX(300%); }
+		}
+
+		@media (max-height: 500px) {
+			.brand { margin-top: 0; }
+			.brand h1 { font-size: 52px; }
+			.percent { font-size: 30px; }
+			.tip { min-height: 3em; }
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			#status, .room, .fill, .fill::after, .is-indeterminate .fill, .tip {
+				animation: none;
+				transition: none;
+			}
+		}
+	</style>
+	<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<script src="https://telegram.org/js/telegram-web-app.js?59"></script><script src="ldk_tg.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+</head>
+<body>
+	<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+	<div id="status">
+		<img class="room" src="./loader_bg.webp" alt="">
+		<main class="loader">
+			<header class="brand">
+				<h1>Ludik</h1>
+				<p>Casino Life Simulator</p>
+			</header>
+			<div class="loader-content">
+				<div id="loading">
+					<p class="phase" id="phase" role="status">Loading…</p>
+					<span class="percent" id="percent" aria-hidden="true">—</span>
+					<div class="track is-indeterminate" id="progress" role="progressbar"
+						aria-labelledby="phase" aria-valuemin="0" aria-valuemax="100">
+						<div class="fill" id="fill"></div>
+					</div>
+					<p class="tip" id="tip">Explore the slots in the casino lobby.</p>
+				</div>
+				<div class="notice" id="notice" hidden>
+					<h2 id="error-title" tabindex="-1">Unable to start the game</h2>
+					<p id="error-message"></p>
+					<button id="reload" type="button">Reload</button>
+				</div>
+				<noscript>Enable JavaScript and reload to play.</noscript>
+			</div>
+			<p class="footer" id="footer">18+ · All money is virtual</p>
+		</main>
+	</div>
+
+	<script src="index.js" defer></script>
+	<script>
+	const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":53982628,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+	const GODOT_THREADS_ENABLED = false;
+
+	(function () {
+		const language = window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code || navigator.language;
+		const russian = /^ru/i.test(language);
+		const copy = russian ? {
+			loading: 'Загрузка…',
+			starting: 'Запуск…',
+			error: 'Не удалось запустить игру',
+			unavailable: 'В этом браузере нет функций, необходимых для игры. Откройте Ludik в другом браузере или обновите Telegram.',
+			webgl: 'В этом браузере недоступен WebGL 2. Попробуйте обновить Telegram или открыть Ludik в другом браузере.',
+			retry: 'Попробуйте перезагрузить страницу.',
+			reload: 'Перезагрузить',
+			footer: '18+ · Все деньги виртуальные',
+			tips: [
+				'Загляните в лобби казино и выберите слот.',
+				'Ремонт квартиры даёт постоянные бонусы.',
+				'После первого ремонта откроется майнинг.',
+				'На вкладке «Работа» можно найти подработку.',
+				'После переезда в Дубай откроются новые возможности.',
+				'Все выигрыши виртуальные — токены LDK нельзя купить или вывести.',
+			],
+		} : {
+			loading: 'Loading…',
+			starting: 'Starting…',
+			error: 'Unable to start the game',
+			unavailable: 'This browser lacks features required by the game. Try updating Telegram or opening Ludik in another browser.',
+			webgl: 'WebGL 2 is unavailable. Try updating Telegram or opening Ludik in another browser.',
+			retry: 'Try reloading the page.',
+			reload: 'Reload',
+			footer: '18+ · All money is virtual',
+			tips: [
+				'Explore the slots in the casino lobby.',
+				'Apartment renovations grant permanent bonuses.',
+				'Your first renovation unlocks mining.',
+				'Check the Work tab for side jobs.',
+				'Moving to Dubai unlocks new opportunities.',
+				'All winnings are virtual — you cannot buy or withdraw LDK tokens.',
+			],
+		};
+
+		const statusOverlay = document.getElementById('status');
+		const loading = document.getElementById('loading');
+		const phase = document.getElementById('phase');
+		const percent = document.getElementById('percent');
+		const progress = document.getElementById('progress');
+		const fill = document.getElementById('fill');
+		const tip = document.getElementById('tip');
+		const notice = document.getElementById('notice');
+		const errorTitle = document.getElementById('error-title');
+		const reload = document.getElementById('reload');
+		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+		document.documentElement.lang = russian ? 'ru' : 'en';
+		phase.textContent = copy.loading;
+		tip.textContent = copy.tips[0];
+		errorTitle.textContent = copy.error;
+		reload.textContent = copy.reload;
+		document.getElementById('footer').textContent = copy.footer;
+		reload.addEventListener('click', () => window.location.reload());
+
+		let tipIndex = 0;
+		let tipSwap;
+		const tipRotation = setInterval(() => {
+			tip.classList.add('is-changing');
+			tipSwap = setTimeout(() => {
+				tipIndex = (tipIndex + 1) % copy.tips.length;
+				tip.textContent = copy.tips[tipIndex];
+				tip.classList.remove('is-changing');
+			}, reducedMotion.matches ? 0 : 180);
+		}, 3500);
+
+		let initializing = true;
+		let displayedProgress = 0;
+
+		function stopLoading() {
+			initializing = false;
+			clearInterval(tipRotation);
+			clearTimeout(tipSwap);
+		}
+
+		function onProgress(current, total) {
+			if (!initializing || displayedProgress === 100) {
+				return;
+			}
+			if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(current)) {
+				progress.classList.add('is-indeterminate');
+				progress.removeAttribute('aria-valuenow');
+				percent.textContent = '—';
+				return;
+			}
+			displayedProgress = Math.max(displayedProgress, Math.min(100, 100 * current / total));
+			const whole = Math.floor(displayedProgress);
+			progress.classList.remove('is-indeterminate');
+			progress.setAttribute('aria-valuenow', whole);
+			fill.style.setProperty('--progress', displayedProgress + '%');
+			percent.textContent = whole + '%';
+			if (whole === 100) {
+				phase.textContent = copy.starting;
+			}
+		}
+
+		function dismiss() {
+			stopLoading();
+			if (reducedMotion.matches) {
+				statusOverlay.remove();
+				return;
+			}
+			statusOverlay.classList.add('is-leaving');
+			function removeAfterFade(event) {
+				if (event.target === statusOverlay && event.propertyName === 'opacity') {
+					clearTimeout(fallback);
+					statusOverlay.remove();
+				}
+			}
+			statusOverlay.addEventListener('transitionend', removeAfterFade);
+			const fallback = setTimeout(() => statusOverlay.remove(), 450);
+		}
+
+		function displayFailureNotice(err, message = copy.retry) {
+			console.error(err);
+			stopLoading();
+			document.getElementById('error-message').textContent = message;
+			loading.hidden = true;
+			notice.hidden = false;
+			errorTitle.focus();
+		}
+
+		async function start() {
+			try {
+				const engine = new Engine(GODOT_CONFIG);
+				const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+				if (missing.length === 0) {
+					await engine.startGame({ onProgress });
+					dismiss();
+					return;
+				}
+
+				if (GODOT_CONFIG.serviceWorker && GODOT_CONFIG.ensureCrossOriginIsolationHeaders && 'serviceWorker' in navigator) {
+					try {
+						await Promise.race([
+							navigator.serviceWorker.getRegistration().then((registration) => {
+								if (registration != null) {
+									throw new Error('Service worker already exists.');
+								}
+								return engine.installServiceWorker();
+							}),
+							new Promise((resolve) => setTimeout(resolve, 2000)),
+						]);
+						window.location.reload();
+						return;
+					} catch (err) {
+						console.error('Error while registering service worker:', err);
+					}
+				}
+
+				const webglMissing = missing.some((feature) => /webgl/i.test(feature));
+				displayFailureNotice(missing.join('\n'), webglMissing ? copy.webgl : copy.unavailable);
+			} catch (err) {
+				displayFailureNotice(err, /webgl/i.test(String(err)) ? copy.webgl : copy.retry);
+			}
+		}
+
+		document.addEventListener('DOMContentLoaded', start, { once: true });
+	}());
+	</script>
+</body>
+</html>
+
